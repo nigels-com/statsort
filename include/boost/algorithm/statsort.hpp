@@ -17,6 +17,8 @@
 #include <limits>       // std::numeric_limits
 #include <type_traits>  // std::is_arithmetic_v, std::enable_if_t, std::invoke_result_t
 #include <vector>       // std::vector
+#include <cstdint>
+#include <iostream>
 
 namespace boost {
     namespace algorithm {
@@ -59,7 +61,7 @@ namespace boost {
             // ── Recursive cores ────────────────────────────────────────────────────────
 
             /// Recursive core for plain arithmetic types.
-            template <typename T>
+            template <typename T, typename U = std::uint32_t>
             void statsort_impl(T* data, std::size_t n,
                                double min, double max,
                                T* scratch)
@@ -67,32 +69,33 @@ namespace boost {
                 static constexpr std::size_t THRESHOLD = 16;
                 if (n <= THRESHOLD) { statsort_insertion(data, n); return; }
 
-                const std::size_t m     = static_cast<std::size_t>(std::sqrt(static_cast<double>(n)));
+                const U m     = static_cast<U>(std::sqrt(static_cast<double>(n)));
                 const double      scale = static_cast<double>(m) / (max - min);
 
-                std::vector<std::size_t> cnt(m, 0);
+                std::cout << n << "\n";
+                std::vector<U> cnt(m, 0);
                 for (std::size_t i = 0; i < n; ++i) {
-                    std::size_t b = static_cast<std::size_t>((static_cast<double>(data[i]) - min) * scale);
+                    std::size_t b = static_cast<U>((static_cast<double>(data[i]) - min) * scale);
                     if (b >= m) b = m - 1;
                     ++cnt[b];
                 }
 
-                std::vector<std::size_t> off(m + 1, 0);
+                std::vector<U> off(m + 1, 0);
                 for (std::size_t i = 0; i < m; ++i)
                     off[i + 1] = off[i] + cnt[i];
 
                 {
-                    std::vector<std::size_t> pos(off.begin(), off.begin() + m);
+                    std::vector<U> pos(off.begin(), off.begin() + m);
                     for (std::size_t i = 0; i < n; ++i) {
-                        std::size_t b = static_cast<std::size_t>((static_cast<double>(data[i]) - min) * scale);
+                        U b = static_cast<U>((static_cast<double>(data[i]) - min) * scale);
                         if (b >= m) b = m - 1;
                         scratch[pos[b]++] = data[i];
                     }
                 }
 
                 {
-                    std::size_t nonempty = 0;
-                    for (std::size_t i = 0; i < m; ++i) if (cnt[i] > 0) ++nonempty;
+                    U nonempty = 0;
+                    for (U i = 0; i < m; ++i) if (cnt[i] > 0) ++nonempty;
                     if (nonempty == 1) {
                         std::sort(scratch, scratch + n);
                         std::copy(scratch, scratch + n, data);
@@ -100,9 +103,9 @@ namespace boost {
                     }
                 }
 
-                for (std::size_t b = 0; b < m; ++b) {
-                    const std::size_t bstart = off[b];
-                    const std::size_t bsize  = cnt[b];
+                for (U b = 0; b < m; ++b) {
+                    const U bstart = off[b];
+                    const U bsize  = cnt[b];
                     if (bsize == 0) continue;
                     const double bmin = min + static_cast<double>(b)     * (max - min) / static_cast<double>(m);
                     const double bmax = min + static_cast<double>(b + 1) * (max - min) / static_cast<double>(m);
