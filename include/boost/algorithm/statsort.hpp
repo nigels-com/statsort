@@ -17,6 +17,7 @@
 #include <limits>       // std::numeric_limits
 #include <type_traits>  // std::is_arithmetic_v, std::enable_if_t, std::invoke_result_t
 #include <vector>       // std::vector
+#include <cassert>
 
 namespace boost {
     namespace algorithm {
@@ -38,13 +39,6 @@ namespace boost {
                     }
                     data[j] = key;
                 }
-            }
-
-            /// Plain arithmetic insertion sort.
-            template <typename T>
-            inline void statsort_insertion2(T* data, std::size_t n) noexcept
-            {
-                std::sort(data, data+n);
             }
 
             /// Insertion sort for complex objects ordered by proj(element).
@@ -71,35 +65,42 @@ namespace boost {
                                double min, double max,
                                T* scratch)
             {
-                static constexpr std::size_t THRESHOLD = 512;
-                if (n <= THRESHOLD) { statsort_insertion2(data, n); return; }
+                static constexpr std::size_t THRESHOLD = 16;
+                if (n <= THRESHOLD) { statsort_insertion(data, n); return; }
 
                 const std::size_t m     = static_cast<std::size_t>(std::sqrt(static_cast<double>(n)));
                 const double      scale = static_cast<double>(m) / (max - min);
 
-                std::vector<std::size_t> cnt(m, 0);
+                std::vector<std::size_t> off(m + 1, 0);
                 for (std::size_t i = 0; i < n; ++i) {
                     std::size_t b = static_cast<std::size_t>((static_cast<double>(data[i]) - min) * scale);
-                    if (b >= m) b = m - 1;
-                    ++cnt[b];
+                    ++off[std::min(b, m - 1)];
                 }
 
-                std::vector<std::size_t> off(m + 1, 0);
-                for (std::size_t i = 0; i < m; ++i)
-                    off[i + 1] = off[i] + cnt[i];
+                if (m > 0)
+                {
+                    std::size_t offset = 0;
+                    for (std::size_t i = 0; i <= m; ++i) {
+                        auto count = off[i];
+                        off[i] = offset;
+                        offset += count;
+                    }
+                }
+
+                assert(off[m] == n);
 
                 {
-                    std::vector<std::size_t> pos(off.begin(), off.begin() + m);
+                    std::vector<std::size_t> pos = off;
                     for (std::size_t i = 0; i < n; ++i) {
                         std::size_t b = static_cast<std::size_t>((static_cast<double>(data[i]) - min) * scale);
-                        if (b >= m) b = m - 1;
-                        scratch[pos[b]++] = data[i];
+                        assert(pos[std::min(b, m - 1)] < n);
+                        scratch[pos[std::min(b, m - 1)]++] = data[i];
                     }
                 }
 
                 {
                     std::size_t nonempty = 0;
-                    for (std::size_t i = 0; i < m; ++i) if (cnt[i] > 0) ++nonempty;
+                    for (std::size_t i = 0; i < m; ++i) if (off[i] != off[i+1]) ++nonempty;
                     if (nonempty == 1) {
                         std::sort(scratch, scratch + n);
                         std::copy(scratch, scratch + n, data);
@@ -109,12 +110,12 @@ namespace boost {
 
                 for (std::size_t b = 0; b < m; ++b) {
                     const std::size_t bstart = off[b];
-                    const std::size_t bsize  = cnt[b];
+                    const std::size_t bsize  = off[b+1] - bstart;
                     if (bsize == 0) continue;
                     const double bmin = min + static_cast<double>(b)     * (max - min) / static_cast<double>(m);
                     const double bmax = min + static_cast<double>(b + 1) * (max - min) / static_cast<double>(m);
                     if (bsize <= THRESHOLD)
-                        statsort_insertion2(scratch + bstart, bsize);
+                        statsort_insertion(scratch + bstart, bsize);
                     else
                         statsort_impl(scratch + bstart, bsize, bmin, bmax, data + bstart);
                 }
@@ -218,20 +219,7 @@ namespace boost {
         >
         void statsort(Container& c)
         {
-            const std::size_t n = c.size();
-            if (n <= 1) return;
-
-            T* data = c.data();
-            T min_val = *std::min_element(data, data + n);
-            T max_val = *std::max_element(data, data + n);
-            if (min_val >= max_val) return;
-
-            const double mind = static_cast<double>(min_val);
-            const double maxd = static_cast<double>(max_val)
-            + 0.0001 * (static_cast<double>(max_val) - mind);
-
-            std::vector<T> scratch(n);
-            detail::statsort_impl(data, n, mind, maxd, scratch.data());
+            statsort(c.begin(), c.end());
         }
 
 
@@ -312,9 +300,16 @@ namespace boost {
             const std::size_t n = static_cast<std::size_t>(std::distance(first, last));
             if (n <= 1) return;
 
-            std::vector<T> tmp(first, last);
-            statsort(tmp);
-            std::copy(tmp.begin(), tmp.end(), first);
+            T* data = &(*first);
+            T min_val = *std::min_element(first, last);
+            T max_val = *std::max_element(first, last);
+            if (min_val >= max_val) return;
+
+            const double mind = static_cast<double>(min_val);
+            const double maxd = static_cast<double>(max_val) + 0.0001 * (static_cast<double>(max_val) - mind);
+
+            std::vector<T> scratch(n);
+            detail::statsort_impl(data, n, mind, maxd, scratch.data());
         }
 
 
